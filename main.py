@@ -1,52 +1,80 @@
 #!/usr/bin/env python3
-"""My mom's most repeated line, written to a text file.
+"""Tulis satu baris entry ke berkas keluaran.
 
-Every school night, the same audit at the sink: the lunch box, its
-blue lid, the spoon. She counts her Tupperware the way other people
-count money, and one missing piece means tomorrow's lunch gets
-wrapped in a banana leaf.
+Barisnya dirakit dari potongan-potongan kecil di bawah, dicek
+terhadap aturan gate, lalu ditulis sebagai byte UTF-8 yang sama
+di setiap jalan.
 """
 
 import os
 import sys
+import unicodedata
+from pathlib import Path
 
-LINE = "Kotak bekalnya mana? Tutup birunya mana? Sendoknya mana? Ibu hitung tiap malam ya, Tupperware Ibu kurang satu saja, besok bekalmu Ibu bungkus daun pisang!"
+# Potongan kalimat, urut seperti diucapkan tiap malam di wastafel.
+POTONGAN = (
+    "Kotak bekalnya mana?",
+    "Tutup birunya mana?",
+    "Sendoknya mana?",
+    "Ibu hitung tiap malam ya,",
+    "Tupperware Ibu kurang satu saja,",
+    "besok bekalmu Ibu bungkus daun pisang!",
+)
 
-
-def check(text):
-    """Reject anything outside the gate: 1-200 chars, one line."""
-    if text != text.strip() or not text:
-        raise ValueError("line is empty or padded with whitespace")
-    if len(text) > 200:
-        raise ValueError("line is %d chars; the limit is 200" % len(text))
-    if "\n" in text or "\r" in text:
-        raise ValueError("line has to fit on a single line")
-    if any(ord(char) < 32 for char in text):
-        raise ValueError("line carries a control character")
-    text.encode("utf-8")
-    return text
+BATAS_MAKS = 200
 
 
-def save(text):
-    folder = os.environ.get("OUTPUT_DIR", "/output")
+def rakit():
+    return " ".join(POTONGAN)
+
+
+def cek(baris):
+    """Tolak baris yang melanggar gate. Diam kalau lolos."""
+    if not baris:
+        raise ValueError("baris kosong")
+    if len(baris) > BATAS_MAKS:
+        raise ValueError(f"baris {len(baris)} karakter, batas {BATAS_MAKS}")
+    if "\n" in baris or "\r" in baris:
+        raise ValueError("baris harus satu baris saja")
+    for huruf in baris:
+        if unicodedata.category(huruf) == "Cc":
+            raise ValueError(f"karakter kontrol terlarang: U+{ord(huruf):04X}")
+    # Pastikan bisa di-encode UTF-8 tanpa error.
+    baris.encode("utf-8")
+
+
+def tujuan():
+    """Pilih berkas tujuan: /output/entry.txt, cadangannya ./entry.txt."""
+    folder_env = os.environ.get("OUTPUT_DIR")
+    if folder_env:
+        return Path(folder_env) / "entry.txt"
+    folder_utama = Path("/output")
+    if folder_utama.is_dir() and os.access(folder_utama, os.W_OK):
+        return folder_utama / "entry.txt"
+    return Path.cwd() / "entry.txt"
+
+
+def main():
+    baris = rakit()
     try:
-        os.makedirs(folder, exist_ok=True)
-        target = os.path.join(folder, "entry.txt")
-        with open(target, "w", encoding="utf-8") as handle:
-            handle.write(text)
+        cek(baris)
+    except ValueError as galat:
+        print(f"gate gagal: {galat}", file=sys.stderr)
+        return 1
+
+    berkas = tujuan()
+    # Tanpa newline di ekor: byte berkas persis sama dengan teks entry.
+    data = baris.encode("utf-8")
+    try:
+        berkas.write_bytes(data)
     except OSError:
-        target = os.path.join(os.getcwd(), "entry.txt")
-        with open(target, "w", encoding="utf-8") as handle:
-            handle.write(text)
-    return target
+        # /output bisa saja ada tapi menolak ditulis di tengah jalan.
+        berkas = Path.cwd() / "entry.txt"
+        berkas.write_bytes(data)
 
-
-def run():
-    line = check(LINE)
-    path = save(line)
-    print("entry ready: %d chars at %s" % (len(line), path))
+    print(f"tertulis: {berkas} ({len(baris)} karakter)")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(run())
+    raise SystemExit(main())
